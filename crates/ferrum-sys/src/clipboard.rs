@@ -73,6 +73,12 @@ impl FileClipboard {
         }
         None
     }
+
+    pub fn clear_local(&self) {
+        if let Ok(mut guard) = self.local_fallback.lock() {
+            *guard = None;
+        }
+    }
 }
 
 fn write_wayland_clipboard(gnome_payload: &str, uri_list: &str) -> Result<()> {

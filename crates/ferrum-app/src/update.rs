@@ -5,11 +5,10 @@ use ferrum_config::{
     load_theme,
 };
 use ferrum_core::{FerrumError, FileEntry, Scheme, VfsUri};
-use ferrum_jobs::{JobEvent, JobRequest, UndoAction};
+use ferrum_jobs::{JobEvent, JobRequest, JobStatus, UndoAction};
 use ferrum_preview::{ThumbnailRequest, ThumbnailSize, load_quick_preview};
 use ferrum_search::{SearchQuery, spawn_recursive_search};
 use ferrum_sys::{ClipboardOp, FileManagerCommand};
-use ferrum_vfs_archive::{compress_to_tar_zst, compress_to_zip, extract_archive};
 use ferrum_vfs_net::NetworkCredentials;
 use iced::Task;
 use iced::keyboard::{Event as KeyEvent, Key, key::Named};
@@ -676,6 +675,7 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
                 .collect();
             if !uris.is_empty() {
                 let count = uris.len();
+                app.cut_uris.clear();
                 let _ = app.clipboard.set_files(ClipboardOp::Copy, uris);
                 app.set_toast(format!("{count} elemento(s) copiado(s)"), false);
             }
@@ -693,6 +693,7 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
                 .collect();
             if !uris.is_empty() {
                 let count = uris.len();
+                app.cut_uris = uris.iter().cloned().collect();
                 let _ = app.clipboard.set_files(ClipboardOp::Cut, uris);
                 app.set_toast(format!("{count} elemento(s) cortado(s)"), false);
             }
@@ -712,10 +713,13 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
                     sources: payload.uris,
                     dest_dir,
                 },
-                ClipboardOp::Cut => JobRequest::Move {
-                    sources: payload.uris,
-                    dest_dir,
-                },
+                ClipboardOp::Cut => {
+                    app.clipboard.clear_local();
+                    JobRequest::Move {
+                        sources: payload.uris,
+                        dest_dir,
+                    }
+                }
             };
             submit_job(app, req)
         }
@@ -922,14 +926,12 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
                 .parent()
                 .unwrap_or_else(|| std::path::Path::new("."))
                 .join(stem);
-            Task::perform(
-                async move {
-                    let n = extract_archive(archive_path, dest.clone())
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    Ok(format!("Extraídos {n} archivos en {}", dest.display()))
+            submit_job(
+                app,
+                JobRequest::ExtractArchive {
+                    archive: archive_path,
+                    dest_dir: dest,
                 },
-                Message::ArchiveOpDone,
             )
         }
 
@@ -954,6 +956,11 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
         // ── Jobs & Conflicts ──────────────────────────────────────────
         Message::JobEventReceived(ev) => match ev {
             JobEvent::Updated(snap) => {
+                if matches!(snap.status, JobStatus::Cancelled | JobStatus::Failed(_))
+                    && snap.title.starts_with("Moviendo")
+                {
+                    app.cut_uris.clear();
+                }
                 if let Some(existing) = app.active_jobs.iter_mut().find(|j| j.id == snap.id) {
                     *existing = snap;
                 } else {
@@ -965,13 +972,31 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
                 app.modal = Some(OverlayModal::Conflict(info));
                 Task::none()
             }
-            JobEvent::Completed { id: _, undo } => {
+            JobEvent::Completed { id, undo } => {
+                let completed_title = app
+                    .active_jobs
+                    .iter()
+                    .find(|j| j.id == id)
+                    .map(|j| j.title.clone());
+                if matches!(undo, Some(UndoAction::Move { .. }))
+                    || completed_title
+                        .as_deref()
+                        .is_some_and(|t| t.starts_with("Moviendo"))
+                {
+                    app.cut_uris.clear();
+                }
+                if let Some(title) = completed_title
+                    && (title.starts_with("Comprimiendo") || title.starts_with("Extrayendo"))
+                {
+                    app.set_toast(format!("Listo: {title}"), false);
+                }
                 if let Some(u) = undo {
                     app.undo_stack.push(u);
                 }
                 refresh_all_panes(app)
             }
             JobEvent::Failed { id: _, error } => {
+                app.cut_uris.clear();
                 app.set_toast(format!("Error en operación: {error}"), true);
                 Task::none()
             }
@@ -1617,6 +1642,10 @@ fn handle_iced_event(
                 if app.active_pane_state().search_bar_open {
                     return update(app, Message::ToggleSearchBar(app.active_pane));
                 }
+                if !app.cut_uris.is_empty() {
+                    app.cut_uris.clear();
+                    app.clipboard.clear_local();
+                }
                 return Task::none();
             }
 
@@ -1943,21 +1972,32 @@ fn compress_selected(app: &mut FerrumApp, tar_zst: bool) -> Task<Message> {
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "archivo".to_string());
     let ext = if tar_zst { "tar.zst" } else { "zip" };
-    let out = cwd.join(format!("{base}.{ext}"));
+    let out = unique_local_archive_path(&cwd, &base, ext);
 
-    Task::perform(
-        async move {
-            if tar_zst {
-                compress_to_tar_zst(sources, out.clone())
-                    .await
-                    .map_err(|e| e.to_string())?;
-            } else {
-                compress_to_zip(sources, out.clone())
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
-            Ok(format!("Creado {}", out.display()))
-        },
-        Message::ArchiveOpDone,
-    )
+    let req = if tar_zst {
+        JobRequest::CompressTarZst {
+            sources,
+            output: out,
+        }
+    } else {
+        JobRequest::CompressZip {
+            sources,
+            output: out,
+        }
+    };
+    submit_job(app, req)
+}
+
+fn unique_local_archive_path(dir: &std::path::Path, base: &str, ext: &str) -> PathBuf {
+    let first = dir.join(format!("{base}.{ext}"));
+    if !first.exists() {
+        return first;
+    }
+    for i in 1..10_000 {
+        let candidate = dir.join(format!("{base} ({i}).{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    first
 }

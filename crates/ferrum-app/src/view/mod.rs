@@ -53,8 +53,8 @@ pub fn view(app: &FerrumApp) -> Element<'_, Message> {
             .push(preview::view_preview_drawer(app, p));
     }
 
-    // Content area with floating Dolphin-style bottom-left status pill.
-    let content_with_status = stack![
+    // Content area with floating Dolphin-style bottom-left status pill and bottom-right live progress card.
+    let mut content_with_status = stack![
         container(body_row).width(Length::Fill).height(Length::Fill),
         container(view_floating_status(app, p))
             .width(Length::Fill)
@@ -72,6 +72,22 @@ pub fn view(app: &FerrumApp) -> Element<'_, Message> {
                 },
             }),
     ];
+
+    if let Some(jobs_card) = overlays::view_floating_jobs_card(app, p) {
+        content_with_status = content_with_status.push(
+            container(jobs_card)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Alignment::End)
+                .align_y(Alignment::End)
+                .padding(Padding {
+                    top: 0.0,
+                    right: 16.0,
+                    bottom: 10.0,
+                    left: 16.0,
+                }),
+        );
+    }
 
     main_col = main_col.push(
         container(content_with_status)
@@ -347,28 +363,6 @@ fn view_floating_status(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
                     .style(theme_ext::ghost_button(p, false))
                     .padding([3, 8])
                     .on_press(Message::DismissToast),
-            )
-            .style(theme_ext::status_pill_container(p)),
-        );
-    }
-
-    let running = app
-        .active_jobs
-        .iter()
-        .filter(|j| !j.status.is_terminal())
-        .count();
-    if running > 0 {
-        let pct = app
-            .active_jobs
-            .iter()
-            .find(|j| !j.status.is_terminal())
-            .map_or(0, |j| (j.progress.fraction() * 100.0) as u32);
-        strip = strip.push(
-            container(
-                button(text(format!("Copiando… {pct}%")).size(12).color(p.accent))
-                    .style(theme_ext::ghost_button(p, false))
-                    .padding([3, 8])
-                    .on_press(Message::ToggleJobsDrawer),
             )
             .style(theme_ext::status_pill_container(p)),
         );

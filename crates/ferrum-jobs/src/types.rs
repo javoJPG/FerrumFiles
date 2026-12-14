@@ -1,5 +1,6 @@
 use crate::undo::UndoAction;
 use ferrum_core::VfsUri;
+use std::path::PathBuf;
 
 pub type JobId = u64;
 
@@ -29,9 +30,25 @@ pub enum JobRequest {
     CreateFile {
         uri: VfsUri,
     },
+    CompressZip {
+        sources: Vec<PathBuf>,
+        output: PathBuf,
+    },
+    CompressTarZst {
+        sources: Vec<PathBuf>,
+        output: PathBuf,
+    },
+    ExtractArchive {
+        archive: PathBuf,
+        dest_dir: PathBuf,
+    },
 }
 
 impl JobRequest {
+    pub fn is_pausable(&self) -> bool {
+        matches!(self, Self::Copy { .. } | Self::Move { .. })
+    }
+
     pub fn title(&self) -> String {
         match self {
             Self::Copy { sources, dest_dir } => {
@@ -62,6 +79,20 @@ impl JobRequest {
             }
             Self::CreateFile { uri } => {
                 format!("Creando archivo {}", uri.file_name().unwrap_or(uri.path()))
+            }
+            Self::CompressZip { output, .. } | Self::CompressTarZst { output, .. } => {
+                let name = output
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "archivo".to_string());
+                format!("Comprimiendo {name}")
+            }
+            Self::ExtractArchive { archive, .. } => {
+                let name = archive
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "archivo".to_string());
+                format!("Extrayendo {name}")
             }
         }
     }
@@ -135,6 +166,7 @@ pub struct JobSnapshot {
     pub title: String,
     pub status: JobStatus,
     pub progress: JobProgress,
+    pub pausable: bool,
 }
 
 #[derive(Debug, Clone)]

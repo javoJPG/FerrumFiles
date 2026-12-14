@@ -21,8 +21,8 @@ use tracing_subscriber::EnvFilter;
     about = "Ferrum Files — Modern, fast Linux file manager built in 100% Rust with iced"
 )]
 struct Cli {
-    /// Initial directory or file path to open.
-    path: Option<PathBuf>,
+    /// Initial directory, file path, or URI (file://, trash://, sftp://, smb://) to open.
+    path: Option<String>,
 
     /// Path to a custom config.toml file.
     #[arg(long)]
@@ -130,8 +130,13 @@ mod tests {
 
     #[test]
     fn headless_state_navigation_selection_and_view_build() {
-        let (mut app, uri) = FerrumApp::build_initial(Some(PathBuf::from("/tmp")), None, None);
+        let (mut app, uri) = FerrumApp::build_initial(Some("/tmp".to_string()), None, None);
         assert_eq!(app.left_pane.tab().current_uri(), &uri);
+
+        // Verify percent-encoded file:// URI from desktop %U argument parses cleanly.
+        let (_, decoded_uri) =
+            FerrumApp::build_initial(Some("file:///tmp".to_string()), None, None);
+        assert_eq!(decoded_uri, VfsUri::from_local_path("/tmp"));
 
         // Populate entries and verify single-click keeps item selected.
         let entries = vec![
@@ -239,6 +244,38 @@ mod tests {
 
         for mode in [ViewMode::Grid, ViewMode::Compact, ViewMode::List] {
             let _ = update::update(&mut app, Message::SetViewMode(PaneId::Left, mode));
+            let _el = view::view(&app);
+        }
+
+        // Verify CutSelected dims items across all views and clears on CopySelected / Move completion.
+        let _ = update::update(&mut app, Message::CutSelected);
+        assert!(app.cut_uris.contains(&u0));
+        for mode in [ViewMode::Grid, ViewMode::Compact, ViewMode::List] {
+            let _ = update::update(&mut app, Message::SetViewMode(PaneId::Left, mode));
+            let _el = view::view(&app);
+        }
+        let _ = update::update(&mut app, Message::CopySelected);
+        assert!(app.cut_uris.is_empty());
+
+        // Verify floating progress card builds cleanly for an active compression job.
+        let _ = update::update(
+            &mut app,
+            Message::JobEventReceived(ferrum_jobs::JobEvent::Updated(ferrum_jobs::JobSnapshot {
+                id: 99,
+                title: "Comprimiendo proyecto.zip".to_string(),
+                status: ferrum_jobs::JobStatus::Running,
+                progress: ferrum_jobs::JobProgress {
+                    items_done: 4,
+                    items_total: 10,
+                    bytes_done: 4096,
+                    bytes_total: 10240,
+                    current_item: "src/main.rs".to_string(),
+                    speed_bps: 2_000_000,
+                },
+                pausable: false,
+            })),
+        );
+        {
             let _el = view::view(&app);
         }
 

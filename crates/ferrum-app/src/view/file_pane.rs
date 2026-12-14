@@ -10,7 +10,7 @@ use ferrum_core::{Scheme, SortField, SortOrder};
 use iced::widget::{
     Space, button, column, container, image, mouse_area, row, rule, scrollable, text, text_input,
 };
-use iced::{Alignment, Element, Length};
+use iced::{Alignment, Color, Element, Length};
 
 pub fn view_pane(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_, Message> {
     let pane = app.pane(pane_id);
@@ -208,20 +208,28 @@ fn view_virtual_grid(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
             if vis_idx < total {
                 let entry = &tab.entries[tab.visible_indices[vis_idx]];
                 let selected = tab.selection.contains(&entry.uri);
+                let is_cut = app.cut_uris.contains(&entry.uri);
+                let icon_opacity: f32 = if is_cut { 0.42 } else { 1.0 };
+                let label_color = if is_cut {
+                    Color { a: 0.48, ..p.text }
+                } else {
+                    p.text
+                };
 
                 let graphic: Element<'_, Message> =
                     if let Some(handle) = app.thumb_handles.get(&entry.uri) {
                         container(
                             image(handle.clone())
                                 .width(Length::Fixed(icon_px))
-                                .height(Length::Fixed(icon_px)),
+                                .height(Length::Fixed(icon_px))
+                                .opacity(icon_opacity),
                         )
                         .height(Length::Fixed(icon_px + 4.0))
                         .center_x(Length::Fill)
                         .center_y(Length::Fill)
                         .into()
                     } else {
-                        container(icons::entry_icon(entry, icon_px))
+                        container(icons::entry_icon(entry, icon_px).opacity(icon_opacity))
                             .height(Length::Fixed(icon_px + 4.0))
                             .center_x(Length::Fill)
                             .center_y(Length::Fill)
@@ -230,7 +238,7 @@ fn view_virtual_grid(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
 
                 let label = text(wrap_label_two_lines(&entry.name, label_chars))
                     .size(label_size)
-                    .color(p.text)
+                    .color(label_color)
                     .align_x(Alignment::Center);
 
                 let card = container(
@@ -308,15 +316,26 @@ fn view_virtual_compact(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element
             if vis_idx < total {
                 let entry = &tab.entries[tab.visible_indices[vis_idx]];
                 let selected = tab.selection.contains(&entry.uri);
+                let is_cut = app.cut_uris.contains(&entry.uri);
+                let icon_opacity: f32 = if is_cut { 0.42 } else { 1.0 };
+                let label_color = if is_cut {
+                    Color { a: 0.48, ..p.text }
+                } else {
+                    p.text
+                };
+
                 let icon_el: Element<'_, Message> = if icon_px >= 28.0
                     && let Some(handle) = app.thumb_handles.get(&entry.uri)
                 {
                     image(handle.clone())
                         .width(Length::Fixed(icon_px))
                         .height(Length::Fixed(icon_px))
+                        .opacity(icon_opacity)
                         .into()
                 } else {
-                    icons::entry_icon(entry, icon_px).into()
+                    icons::entry_icon(entry, icon_px)
+                        .opacity(icon_opacity)
+                        .into()
                 };
 
                 let cell = container(
@@ -324,7 +343,7 @@ fn view_virtual_compact(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element
                         icon_el,
                         text(truncate_str(&entry.name, 26))
                             .size(label_size)
-                            .color(p.text),
+                            .color(label_color),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center)
@@ -442,6 +461,21 @@ fn view_virtual_list(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
     for vis_idx in start..end {
         let entry = &tab.entries[tab.visible_indices[vis_idx]];
         let selected = tab.selection.contains(&entry.uri);
+        let is_cut = app.cut_uris.contains(&entry.uri);
+        let icon_opacity: f32 = if is_cut { 0.42 } else { 1.0 };
+        let label_color = if is_cut {
+            Color { a: 0.48, ..p.text }
+        } else {
+            p.text
+        };
+        let muted_color = if is_cut {
+            Color {
+                a: 0.42,
+                ..p.text_muted
+            }
+        } else {
+            p.text_muted
+        };
         let modified = entry
             .modified
             .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
@@ -453,9 +487,12 @@ fn view_virtual_list(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
             image(handle.clone())
                 .width(Length::Fixed(icon_px))
                 .height(Length::Fixed(icon_px))
+                .opacity(icon_opacity)
                 .into()
         } else {
-            icons::entry_icon(entry, icon_px).into()
+            icons::entry_icon(entry, icon_px)
+                .opacity(icon_opacity)
+                .into()
         };
 
         let row_content = row![
@@ -463,22 +500,22 @@ fn view_virtual_list(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
                 icon_el,
                 text(truncate_str(&entry.name, 52))
                     .size(label_size)
-                    .color(p.text),
+                    .color(label_color),
             ]
             .spacing(9)
             .align_y(Alignment::Center)
             .width(Length::FillPortion(5)),
             text(entry.human_size())
                 .size(12)
-                .color(p.text_muted)
+                .color(muted_color)
                 .width(Length::FillPortion(2)),
             text(truncate_str(&entry.mime_type, 24))
                 .size(12)
-                .color(p.text_muted)
+                .color(muted_color)
                 .width(Length::FillPortion(2)),
             text(modified)
                 .size(12)
-                .color(p.text_muted)
+                .color(muted_color)
                 .width(Length::FillPortion(2)),
         ]
         .width(Length::Fill)

@@ -267,6 +267,7 @@ pub struct FerrumApp {
 
     pub devices: Vec<StorageDevice>,
     pub active_jobs: Vec<JobSnapshot>,
+    pub cut_uris: HashSet<VfsUri>,
     pub thumb_handles: HashMap<VfsUri, iced::widget::image::Handle>,
     pub thumb_in_flight: HashSet<VfsUri>,
     pub modal: Option<OverlayModal>,
@@ -286,7 +287,7 @@ pub struct FerrumApp {
 
 impl FerrumApp {
     pub fn build_initial(
-        start_path: Option<PathBuf>,
+        start_path: Option<String>,
         config_path: Option<PathBuf>,
         theme_override: Option<String>,
     ) -> (Self, VfsUri) {
@@ -310,7 +311,8 @@ impl FerrumApp {
         let job_manager = Arc::new(JobManager::new(router.clone()));
 
         let initial_uri = start_path
-            .map(VfsUri::from_local_path)
+            .as_deref()
+            .and_then(resolve_start_arg)
             .or_else(|| VfsUri::parse(&config.general.startup_path).ok())
             .unwrap_or_else(|| {
                 let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
@@ -357,6 +359,7 @@ impl FerrumApp {
             terminal: None,
             devices: Vec::new(),
             active_jobs: Vec::new(),
+            cut_uris: HashSet::new(),
             thumb_handles: HashMap::new(),
             thumb_in_flight: HashSet::new(),
             modal: None,
@@ -454,4 +457,31 @@ impl FerrumApp {
             tracing::warn!(path = %path.display(), %err, "failed to save config.toml");
         }
     }
+}
+
+/// Resolve a CLI argument (raw path, relative path, `~`, or `%U` URI such as `file:///...`).
+fn resolve_start_arg(raw: &str) -> Option<VfsUri> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let uri = if trimmed.contains("://")
+        || trimmed == "~"
+        || trimmed.starts_with("~/")
+        || trimmed.starts_with('/')
+    {
+        VfsUri::parse(trimmed).ok()?
+    } else {
+        let base = std::env::current_dir().ok()?;
+        let joined = base.join(trimmed);
+        let resolved = std::fs::canonicalize(&joined).unwrap_or(joined);
+        VfsUri::from_local_path(resolved)
+    };
+    if let Some(local) = uri.to_local_path()
+        && local.is_file()
+        && let Some(parent) = uri.parent()
+    {
+        return Some(parent);
+    }
+    Some(uri)
 }

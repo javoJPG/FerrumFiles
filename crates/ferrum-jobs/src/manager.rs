@@ -4,6 +4,10 @@ use crate::types::{
 };
 use crate::undo::UndoAction;
 use ferrum_core::{FerrumError, Result, Scheme, VfsRouter, VfsUri};
+use ferrum_vfs_archive::{
+    ArchiveProgress, compress_to_tar_zst_with_progress, compress_to_zip_with_progress,
+    extract_archive_with_progress,
+};
 use ferrum_vfs_local::LocalVfs;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -61,11 +65,13 @@ impl JobManager {
         }
 
         let title = request.title();
+        let pausable = request.is_pausable();
         let _ = self.events_tx.send(JobEvent::Updated(JobSnapshot {
             id,
             title: title.clone(),
             status: JobStatus::Queued,
             progress: JobProgress::default(),
+            pausable,
         }));
 
         let router = self.router.clone();
@@ -76,6 +82,7 @@ impl JobManager {
             let mut ctx = ExecCtx {
                 id,
                 title: title.clone(),
+                pausable,
                 router,
                 events_tx: events_tx.clone(),
                 controls: controls.clone(),
@@ -141,6 +148,7 @@ impl JobManager {
 struct ExecCtx {
     id: JobId,
     title: String,
+    pausable: bool,
     router: Arc<VfsRouter>,
     events_tx: broadcast::Sender<JobEvent>,
     controls: Arc<Mutex<HashMap<JobId, JobControl>>>,
@@ -158,6 +166,7 @@ impl ExecCtx {
             title: self.title.clone(),
             status,
             progress: self.progress.clone(),
+            pausable: self.pausable,
         }));
     }
 
@@ -384,6 +393,66 @@ impl ExecCtx {
                     Some(UndoAction::Move { pairs: moved_pairs })
                 })
             }
+            JobRequest::CompressZip { sources, output } => {
+                let id = self.id;
+                let title = self.title.clone();
+                let pausable = self.pausable;
+                let events_tx = self.events_tx.clone();
+                let started_at = self.started_at;
+                let cancel = self.cancel.clone();
+                let out_uri = VfsUri::from_local_path(&output);
+
+                compress_to_zip_with_progress(sources, output, cancel, move |p| {
+                    emit_archive_progress(id, &title, pausable, &events_tx, started_at, p);
+                })
+                .await?;
+                self.progress.items_done = self.progress.items_total.max(1);
+                self.progress.bytes_done = self.progress.bytes_total.max(1);
+                self.progress.bytes_total = self.progress.bytes_total.max(1);
+                Ok(Some(UndoAction::Created {
+                    uris: vec![out_uri],
+                }))
+            }
+            JobRequest::CompressTarZst { sources, output } => {
+                let id = self.id;
+                let title = self.title.clone();
+                let pausable = self.pausable;
+                let events_tx = self.events_tx.clone();
+                let started_at = self.started_at;
+                let cancel = self.cancel.clone();
+                let out_uri = VfsUri::from_local_path(&output);
+
+                compress_to_tar_zst_with_progress(sources, output, cancel, move |p| {
+                    emit_archive_progress(id, &title, pausable, &events_tx, started_at, p);
+                })
+                .await?;
+                self.progress.items_done = self.progress.items_total.max(1);
+                self.progress.bytes_done = self.progress.bytes_total.max(1);
+                self.progress.bytes_total = self.progress.bytes_total.max(1);
+                Ok(Some(UndoAction::Created {
+                    uris: vec![out_uri],
+                }))
+            }
+            JobRequest::ExtractArchive { archive, dest_dir } => {
+                let id = self.id;
+                let title = self.title.clone();
+                let pausable = self.pausable;
+                let events_tx = self.events_tx.clone();
+                let started_at = self.started_at;
+                let cancel = self.cancel.clone();
+                let dest_uri = VfsUri::from_local_path(&dest_dir);
+
+                extract_archive_with_progress(archive, dest_dir, cancel, move |p| {
+                    emit_archive_progress(id, &title, pausable, &events_tx, started_at, p);
+                })
+                .await?;
+                self.progress.items_done = self.progress.items_total.max(1);
+                self.progress.bytes_done = self.progress.bytes_total.max(1);
+                self.progress.bytes_total = self.progress.bytes_total.max(1);
+                Ok(Some(UndoAction::Created {
+                    uris: vec![dest_uri],
+                }))
+            }
         }
     }
 
@@ -436,6 +505,32 @@ impl ExecCtx {
             }
         })
     }
+}
+
+fn emit_archive_progress(
+    id: JobId,
+    title: &str,
+    pausable: bool,
+    events_tx: &broadcast::Sender<JobEvent>,
+    started_at: Instant,
+    p: ArchiveProgress,
+) {
+    let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
+    let speed_bps = (p.bytes_done as f64 / elapsed) as u64;
+    let _ = events_tx.send(JobEvent::Updated(JobSnapshot {
+        id,
+        title: title.to_string(),
+        status: JobStatus::Running,
+        progress: JobProgress {
+            items_done: p.items_done,
+            items_total: p.items_total,
+            bytes_done: p.bytes_done,
+            bytes_total: p.bytes_total,
+            current_item: p.current_item,
+            speed_bps,
+        },
+        pausable,
+    }));
 }
 
 #[cfg(test)]
@@ -495,5 +590,48 @@ mod tests {
             std::fs::read(dst_dir.join("note.txt")).unwrap(),
             b"existing"
         );
+    }
+
+    #[tokio::test]
+    async fn compress_zip_job_reports_progress_and_completes() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("data.bin");
+        std::fs::write(&src, vec![42u8; 128 * 1024]).unwrap();
+        let out_zip = dir.path().join("data.zip");
+
+        let mut router = VfsRouter::new();
+        router.register(Arc::new(LocalVfs::new()));
+        let manager = Arc::new(JobManager::new(Arc::new(router)));
+        let mut rx = manager.subscribe();
+
+        let job_id = manager
+            .submit(JobRequest::CompressZip {
+                sources: vec![src],
+                output: out_zip.clone(),
+            })
+            .await;
+
+        let mut saw_progress = false;
+        let mut completed = false;
+        while let Ok(ev) = rx.recv().await {
+            match ev {
+                JobEvent::Updated(snap) if snap.id == job_id => {
+                    if snap.progress.bytes_total > 0 {
+                        saw_progress = true;
+                    }
+                }
+                JobEvent::Completed { id, .. } if id == job_id => {
+                    completed = true;
+                    break;
+                }
+                JobEvent::Failed { id, error } if id == job_id => {
+                    panic!("compress job failed: {error}");
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_progress);
+        assert!(completed);
+        assert!(out_zip.exists());
     }
 }

@@ -1,5 +1,5 @@
 use ferrum_config::{Rgba, ThemeConfig};
-use iced::widget::{button, container, text_input};
+use iced::widget::{button, container, progress_bar, text_input};
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 
 #[derive(Debug, Clone, Copy)]
@@ -351,5 +351,17 @@ pub fn input_style(p: Palette) -> impl Fn(&Theme, text_input::Status) -> text_in
             value: p.text,
             selection: p.accent_soft,
         }
+    }
+}
+
+pub fn progress_bar_style(p: Palette) -> impl Fn(&Theme) -> progress_bar::Style {
+    move |_| progress_bar::Style {
+        background: Background::Color(p.bg),
+        bar: Background::Color(p.accent),
+        border: Border {
+            color: p.border,
+            width: 1.0,
+            radius: 4.0.into(),
+        },
     }
 }

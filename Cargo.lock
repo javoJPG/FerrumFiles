@@ -2004,6 +2004,7 @@ name = "ferrum-jobs"
 version = "0.1.0"
 dependencies = [
  "ferrum-core",
+ "ferrum-vfs-archive",
  "ferrum-vfs-local",
  "futures",
  "tempfile",

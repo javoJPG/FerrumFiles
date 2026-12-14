@@ -3,6 +3,7 @@ use crate::state::{FerrumApp, OverlayModal};
 use crate::theme_ext::{self, Palette};
 use crate::update::{MODAL_INPUT_ID, PALETTE_INPUT_ID};
 use crate::view::preview::render_preview_body;
+use crate::view::truncate_str;
 use ferrum_config::{IconSize, ViewMode, builtin_themes};
 use ferrum_core::{Scheme, SortField, SortOrder, format_bytes};
 use ferrum_jobs::{ConflictAction, ConflictDecision, JobStatus};
@@ -704,6 +705,125 @@ pub fn view_modal<'a>(
     mouse_area(card).on_press(Message::Noop).into()
 }
 
+/// Floating bottom-right progress card displayed automatically whenever any background
+/// operation (compression, extraction, copy, move, delete) is running — like Dolphin / Nautilus.
+pub fn view_floating_jobs_card(app: &FerrumApp, p: Palette) -> Option<Element<'_, Message>> {
+    let running: Vec<_> = app
+        .active_jobs
+        .iter()
+        .filter(|j| !j.status.is_terminal())
+        .collect();
+    if running.is_empty() {
+        return None;
+    }
+
+    let mut card_col = column![].spacing(10).width(Length::Fill);
+
+    for job in running.iter().rev().take(2) {
+        let frac = job.progress.fraction();
+        let pct = (frac * 100.0).round() as u32;
+        let detail = match &job.status {
+            JobStatus::Queued => "Preparando…".to_string(),
+            JobStatus::Paused => format!("{pct}% · Pausado"),
+            JobStatus::WaitingConflict(_) => "Esperando conflicto…".to_string(),
+            JobStatus::Running => {
+                if job.progress.speed_bps > 0 {
+                    format!("{pct}% · {}/s", format_bytes(job.progress.speed_bps))
+                } else {
+                    format!("{pct}%")
+                }
+            }
+            _ => String::new(),
+        };
+
+        let mut header_row = row![
+            text(truncate_str(&job.title, 30))
+                .size(12)
+                .color(p.text)
+                .width(Length::Fill),
+            text(detail).size(11).color(p.accent),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+
+        if job.pausable {
+            let is_paused = matches!(job.status, JobStatus::Paused);
+            header_row = header_row.push(
+                button(text(if is_paused { "▶" } else { "⏸" }).size(11))
+                    .style(theme_ext::ghost_button(p, false))
+                    .padding([1, 6])
+                    .on_press(Message::TogglePauseJob(job.id, !is_paused)),
+            );
+        }
+
+        header_row = header_row.push(
+            button(text("✕").size(11).color(p.danger))
+                .style(theme_ext::ghost_button(p, false))
+                .padding([1, 6])
+                .on_press(Message::CancelJob(job.id)),
+        );
+
+        let mut job_col = column![header_row].spacing(5).width(Length::Fill);
+
+        if !job.progress.current_item.is_empty() || job.progress.items_total > 0 {
+            let count_txt = if job.progress.items_total > 0 {
+                format!("{}/{}", job.progress.items_done, job.progress.items_total)
+            } else {
+                String::new()
+            };
+            let item_txt = if job.progress.current_item.is_empty() {
+                "Calculando archivos…".to_string()
+            } else {
+                truncate_str(&job.progress.current_item, 36)
+            };
+            job_col = job_col.push(
+                row![
+                    text(item_txt)
+                        .size(11)
+                        .color(p.text_muted)
+                        .width(Length::Fill),
+                    text(count_txt).size(11).color(p.text_muted),
+                ]
+                .spacing(6)
+                .width(Length::Fill),
+            );
+        }
+
+        job_col = job_col.push(
+            progress_bar(0.0..=1.0, frac)
+                .length(Length::Fill)
+                .girth(8.0)
+                .style(theme_ext::progress_bar_style(p)),
+        );
+
+        card_col = card_col.push(job_col);
+    }
+
+    if running.len() > 2 {
+        card_col = card_col.push(
+            button(
+                text(format!(
+                    "+{} operación(es) más · Ver cola",
+                    running.len() - 2
+                ))
+                .size(11)
+                .color(p.accent),
+            )
+            .style(theme_ext::ghost_button(p, false))
+            .padding([2, 6])
+            .on_press(Message::ToggleJobsDrawer),
+        );
+    }
+
+    Some(
+        container(card_col.padding([10, 12]))
+            .width(Length::Fixed(348.0))
+            .style(theme_ext::card_container(p))
+            .into(),
+    )
+}
+
 pub fn view_jobs_drawer(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
     let mut col = column![
         row![
@@ -747,23 +867,33 @@ pub fn view_jobs_drawer(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
         .align_y(Alignment::Center);
 
         if !job.status.is_terminal() {
-            let is_paused = matches!(job.status, JobStatus::Paused);
-            controls = controls
-                .push(
+            if job.pausable {
+                let is_paused = matches!(job.status, JobStatus::Paused);
+                controls = controls.push(
                     button(text(if is_paused { "▶" } else { "⏸" }).size(11))
                         .style(theme_ext::ghost_button(p, false))
                         .padding([2, 6])
                         .on_press(Message::TogglePauseJob(job.id, !is_paused)),
-                )
-                .push(
-                    button(text("✕").size(11).color(p.danger))
-                        .style(theme_ext::ghost_button(p, false))
-                        .padding([2, 6])
-                        .on_press(Message::CancelJob(job.id)),
                 );
+            }
+            controls = controls.push(
+                button(text("✕").size(11).color(p.danger))
+                    .style(theme_ext::ghost_button(p, false))
+                    .padding([2, 6])
+                    .on_press(Message::CancelJob(job.id)),
+            );
         }
 
-        col = col.push(column![controls, progress_bar(0.0..=1.0, frac)].spacing(3));
+        col = col.push(
+            column![
+                controls,
+                progress_bar(0.0..=1.0, frac)
+                    .length(Length::Fill)
+                    .girth(8.0)
+                    .style(theme_ext::progress_bar_style(p)),
+            ]
+            .spacing(4),
+        );
     }
 
     container(column![rule::horizontal(1), col])
