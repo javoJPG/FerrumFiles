@@ -1,0 +1,14 @@
+[theme]
+name = "nord"
+background = "#2e3440"
+background_opacity = 0.93
+sidebar_background = "#242933"
+surface = "#3b4252"
+surface_hover = "#434c5e"
+accent = "#88c0d0"
+text = "#eceff4"
+text_muted = "#d8dee9"
+border = "#4c566a"
+danger = "#bf616a"
+success = "#a3be8c"
+warning = "#ebcb8b"

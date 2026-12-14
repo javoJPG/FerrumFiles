@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ferrum_files.FerrumFiles</id>
+  <name>Ferrum Files</name>
+  <summary>Modern, fast Linux file manager written in Rust</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Ferrum Files is a minimalist, GPU-accelerated file manager written in 100% Rust with iced.
+      Designed for Wayland (including Hyprland) and X11, it keeps all disk, archive, and network I/O
+      off the UI thread for instant responsiveness.
+    </p>
+    <ul>
+      <li>Virtualized list and grid views built for directories with 50,000+ entries</li>
+      <li>Tabs, dual-pane split view, interactive breadcrumbs, and Ctrl+K command palette</li>
+      <li>FreeDesktop thumbnails, Quick Look preview (images, SVG, PDF, syntax-highlighted code)</li>
+      <li>Background job queue with progress, pause/cancel, conflict resolution, and Undo/Redo</li>
+      <li>UDisks2 USB mounting, D-Bus FileManager1 integration, embedded terminal, and custom script actions</li>
+      <li>Modular VFS supporting local disk, Trash, ZIP/TAR/7z archives, SFTP, and SMB2/3</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.ferrum_files.FerrumFiles.desktop</launchable>
+  <url type="homepage">https://github.com/javoJPG/FerrumFiles</url>
+  <url type="bugtracker">https://github.com/javoJPG/FerrumFiles/issues</url>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-12-13">
+      <description>
+        <p>Initial multi-crate open-source release of Ferrum Files.</p>
+      </description>
+    </release>
+  </releases>
+</component>

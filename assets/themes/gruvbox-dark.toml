@@ -1,0 +1,14 @@
+[theme]
+name = "gruvbox-dark"
+background = "#282828"
+background_opacity = 0.94
+sidebar_background = "#1d2021"
+surface = "#3c3836"
+surface_hover = "#504945"
+accent = "#fabd2f"
+text = "#ebdbb2"
+text_muted = "#a89984"
+border = "#504945"
+danger = "#fb4934"
+success = "#b8bb26"
+warning = "#fe8019"

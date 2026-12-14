@@ -1,0 +1,33 @@
+id: io.github.ferrum_files.FerrumFiles
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: ferrum
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=host
+  - --talk-name=org.freedesktop.UDisks2
+  - --talk-name=org.freedesktop.secrets
+  - --own-name=org.freedesktop.FileManager1
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/ferrum-files/cargo
+modules:
+  - name: ferrum-files
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --offline -p ferrum-app
+      - install -Dm755 target/release/ferrum /app/bin/ferrum
+      - install -Dm644 assets/linux/io.github.ferrum_files.FerrumFiles.desktop /app/share/applications/io.github.ferrum_files.FerrumFiles.desktop
+      - install -Dm644 assets/linux/io.github.ferrum_files.FerrumFiles.metainfo.xml /app/share/metainfo/io.github.ferrum_files.FerrumFiles.metainfo.xml
+      - install -Dm644 assets/icons/ferrum-files.svg /app/share/icons/hicolor/scalable/apps/ferrum-files.svg
+    sources:
+      - type: dir
+        path: ../..

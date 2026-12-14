@@ -1,0 +1,24 @@
+[package]
+name = "ferrum-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FreeDesktop thumbnail cache generator and Quick Look preview pipeline (images, SVG, PDF, code)"
+
+[lints]
+workspace = true
+
+[dependencies]
+ferrum-core.workspace = true
+hayro.workspace = true
+image.workspace = true
+lru.workspace = true
+md5.workspace = true
+rayon.workspace = true
+resvg.workspace = true
+syntect.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

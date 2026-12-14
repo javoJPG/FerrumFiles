@@ -1,0 +1,23 @@
+[package]
+name = "ferrum-vfs-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Network VFS backends for SFTP (russh-sftp) and SMB2/3 (smb2) with Secret Service keyring"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+ferrum-core.workspace = true
+futures.workspace = true
+mime_guess.workspace = true
+oo7.workspace = true
+russh.workspace = true
+russh-sftp.workspace = true
+smb2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true

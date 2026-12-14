@@ -1,0 +1,49 @@
+# Maintainer: Ferrum Files Contributors
+pkgname=ferrum-files
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Modern, fast Linux file manager built in 100% Rust with iced"
+arch=('x86_64' 'aarch64')
+url="https://github.com/javoJPG/FerrumFiles"
+license=('MIT')
+depends=('wayland' 'libxkbcommon' 'fontconfig' 'freetype2' 'xz')
+optdepends=(
+    'ffmpeg: video thumbnail generation'
+    'udisks2: external USB and disk mounting in sidebar'
+    'wl-clipboard: Wayland clipboard integration'
+    'xclip: X11 clipboard integration'
+)
+makedepends=('cargo' 'pkgconf')
+source=("FerrumFiles-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "FerrumFiles-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "FerrumFiles-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release -p ferrum-app
+}
+
+check() {
+    cd "FerrumFiles-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen --workspace
+}
+
+package() {
+    cd "FerrumFiles-$pkgver"
+    install -Dm755 "target/release/ferrum" "$pkgdir/usr/bin/ferrum"
+    install -Dm644 "assets/linux/io.github.ferrum_files.FerrumFiles.desktop" \
+        "$pkgdir/usr/share/applications/io.github.ferrum_files.FerrumFiles.desktop"
+    install -Dm644 "assets/linux/io.github.ferrum_files.FerrumFiles.metainfo.xml" \
+        "$pkgdir/usr/share/metainfo/io.github.ferrum_files.FerrumFiles.metainfo.xml"
+    install -Dm644 "assets/icons/ferrum-files.svg" \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/ferrum-files.svg"
+    install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

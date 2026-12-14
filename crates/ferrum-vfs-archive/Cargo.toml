@@ -1,0 +1,28 @@
+[package]
+name = "ferrum-vfs-archive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Virtual filesystem backend for ZIP, TAR (gz/zst/xz), and 7z archives with Zip Slip protection"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+ferrum-core.workspace = true
+flate2.workspace = true
+futures.workspace = true
+lru.workspace = true
+mime_guess.workspace = true
+sevenz-rust2.workspace = true
+tar.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+xz2.workspace = true
+zip.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

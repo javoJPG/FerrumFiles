@@ -1,0 +1,20 @@
+[package]
+name = "ferrum-jobs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Async background job manager with progress, pause/cancel, conflict resolution, and Undo/Redo"
+
+[lints]
+workspace = true
+
+[dependencies]
+ferrum-core.workspace = true
+ferrum-vfs-local.workspace = true
+futures.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

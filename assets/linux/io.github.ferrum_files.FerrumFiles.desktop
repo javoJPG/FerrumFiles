@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Ferrum Files
+GenericName=File Manager
+Comment=Modern, fast Linux file manager built in 100% Rust with iced
+Exec=ferrum %U
+Icon=ferrum-files
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+StartupNotify=true
+StartupWMClass=ferrum
+Keywords=files;explorer;folder;directory;dolphin;manager;rust;
