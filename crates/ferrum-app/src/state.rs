@@ -229,6 +229,21 @@ impl OverlayModal {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DropTarget {
+    pub dest_uri: VfsUri,
+    pub label: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct FileDragState {
+    pub source_pane: PaneId,
+    pub uris: Vec<VfsUri>,
+    pub label: String,
+    pub hover_target: Option<DropTarget>,
+    pub cursor: Point,
+}
+
 #[derive(Debug, Clone)]
 pub struct PreviewDrawerState {
     pub uri: VfsUri,
@@ -276,7 +291,10 @@ pub struct FerrumApp {
     pub cursor_pos: Point,
     pub window_size: Size,
     pub last_click: Option<(PaneId, VfsUri, Instant)>,
+    pub pending_single_select: Option<(PaneId, VfsUri, usize)>,
     pub marquee_base: Option<HashSet<VfsUri>>,
+    pub file_drag: Option<FileDragState>,
+    pub external_hover_files: Vec<PathBuf>,
 
     pub load_cancel: HashMap<PaneId, CancellationToken>,
     pub load_gen: HashMap<PaneId, u64>,
@@ -368,7 +386,10 @@ impl FerrumApp {
             cursor_pos: Point::new(260.0, 140.0),
             window_size: Size::new(1180.0, 760.0),
             last_click: None,
+            pending_single_select: None,
             marquee_base: None,
+            file_drag: None,
+            external_hover_files: Vec::new(),
             load_cancel: HashMap::new(),
             load_gen: HashMap::new(),
             next_load_gen: 1,
@@ -441,6 +462,13 @@ impl FerrumApp {
         }
         let col_w = self.icon_size.compact_col_width();
         ((available - 24.0) / col_w).floor().clamp(1.0, 6.0) as usize
+    }
+
+    pub fn is_drop_target(&self, uri: &VfsUri) -> bool {
+        self.file_drag
+            .as_ref()
+            .and_then(|d| d.hover_target.as_ref())
+            .is_some_and(|t| &t.dest_uri == uri)
     }
 
     pub fn set_toast(&mut self, msg: impl Into<String>, is_error: bool) {

@@ -1,9 +1,9 @@
 use crate::icons;
 use crate::message::Message;
-use crate::state::FerrumApp;
+use crate::state::{DropTarget, FerrumApp};
 use crate::theme_ext::{self, Palette};
 use ferrum_core::{VfsUri, format_bytes};
-use iced::widget::{Space, button, column, container, row, scrollable, svg, text};
+use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, svg, text};
 use iced::{Alignment, Element, Length};
 use std::path::PathBuf;
 
@@ -58,11 +58,12 @@ pub fn view_sidebar(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
         .width(Length::Fill);
 
     for (label, icon, uri) in places {
-        let active = current == &uri;
-        col = col.push(sidebar_btn(
+        let active = current == &uri || app.is_drop_target(&uri);
+        col = col.push(sidebar_drop_btn(
             label,
             icon,
             active,
+            uri.clone(),
             Message::Navigate(pane, uri),
             p,
         ));
@@ -82,13 +83,14 @@ pub fn view_sidebar(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
 
     for (idx, net) in app.config.network_bookmarks.iter().enumerate() {
         if let Ok(uri) = VfsUri::parse(&net.uri) {
-            let active = current == &uri;
+            let active = current == &uri || app.is_drop_target(&uri);
             col = col.push(
                 row![
-                    sidebar_btn(
+                    sidebar_drop_btn(
                         &net.name,
                         icons::network(),
                         active,
+                        uri.clone(),
                         Message::Navigate(pane, uri),
                         p
                     ),
@@ -112,13 +114,14 @@ pub fn view_sidebar(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
         for (idx, bm) in app.config.bookmarks.iter().enumerate() {
             if let Ok(uri) = VfsUri::parse(bm) {
                 let label = uri.file_name().unwrap_or(bm).to_string();
-                let active = current == &uri;
+                let active = current == &uri || app.is_drop_target(&uri);
                 col = col.push(
                     row![
-                        sidebar_btn(
+                        sidebar_drop_btn(
                             &label,
                             icons::bookmark(),
                             active,
+                            uri.clone(),
                             Message::Navigate(pane, uri),
                             p
                         ),
@@ -150,11 +153,12 @@ pub fn view_sidebar(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
 
             let mut dev_row = row![].spacing(2).align_y(Alignment::Center);
             if let Some(uri) = dev.mount_uri() {
-                let active = current == &uri;
-                dev_row = dev_row.push(sidebar_btn(
+                let active = current == &uri || app.is_drop_target(&uri);
+                dev_row = dev_row.push(sidebar_drop_btn(
                     &label,
                     icons::drive(),
                     active,
+                    uri.clone(),
                     Message::Navigate(pane, uri),
                     p,
                 ));
@@ -196,6 +200,24 @@ pub fn view_sidebar(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
 fn section_header(title: &str, p: Palette) -> Element<'_, Message> {
     container(text(title).size(12).color(p.text_muted))
         .padding([2, 8])
+        .into()
+}
+
+fn sidebar_drop_btn<'a>(
+    label: &str,
+    icon: svg::Handle,
+    active: bool,
+    dest_uri: VfsUri,
+    msg: Message,
+    p: Palette,
+) -> Element<'a, Message> {
+    let btn = sidebar_btn(label, icon, active, msg, p);
+    mouse_area(btn)
+        .on_enter(Message::SetDropTarget(Some(DropTarget {
+            dest_uri: dest_uri.clone(),
+            label: label.to_string(),
+        })))
+        .on_exit(Message::ClearDropTargetIf(dest_uri))
         .into()
 }
 

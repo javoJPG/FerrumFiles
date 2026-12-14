@@ -28,6 +28,7 @@ ferrum-vfs-net.workspace = true
 futures.workspace = true
 iced.workspace = true
 iced_term.workspace = true
+image.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

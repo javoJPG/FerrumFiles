@@ -52,6 +52,13 @@ fn install_crash_logger() {
     }));
 }
 
+fn load_window_icon() -> Option<iced::window::Icon> {
+    const ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/ferrum-files-64.png");
+    let img = image::load_from_memory(ICON_PNG).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    iced::window::icon::from_rgba(img.into_raw(), w, h).ok()
+}
+
 fn main() -> iced::Result {
     install_crash_logger();
 
@@ -70,6 +77,8 @@ fn main() -> iced::Result {
     let theme_name = theme_override.clone().unwrap_or(preview_cfg.general.theme);
     let wants_transparency = load_theme(&theme_name).background_opacity < 0.99;
 
+    let window_icon = load_window_icon();
+
     let result = iced::application(
         move || {
             let (mut app, initial_uri) = FerrumApp::build_initial(
@@ -86,9 +95,17 @@ fn main() -> iced::Result {
     .title(|app: &FerrumApp| format!("{} — Ferrum Files", app.active_pane_state().tab().title()))
     .theme(|app: &FerrumApp| theme_ext::to_iced_theme(&app.theme))
     .subscription(subscriptions::subscription)
-    .window_size(Size::new(1180.0, 760.0))
-    .transparent(wants_transparency)
-    .centered()
+    .window(iced::window::Settings {
+        size: Size::new(1180.0, 760.0),
+        position: iced::window::Position::Centered,
+        transparent: wants_transparency,
+        icon: window_icon,
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: "io.github.ferrum_files.FerrumFiles".to_string(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
     .run();
 
     if let Err(ref err) = result {
@@ -256,6 +273,36 @@ mod tests {
         }
         let _ = update::update(&mut app, Message::CopySelected);
         assert!(app.cut_uris.is_empty());
+
+        // Verify embedded PNG window icon decodes cleanly.
+        assert!(load_window_icon().is_some());
+
+        // Verify internal file drag-and-drop rejects self-drop, accepts valid folder, and renders drag badge.
+        let _ = update::update(&mut app, Message::ClickEntry(PaneId::Left, u0.clone(), 0));
+        let _ = update::update(&mut app, Message::StartFileDrag(PaneId::Left, u0.clone()));
+        assert!(app.file_drag.is_some());
+        let _ = update::update(
+            &mut app,
+            Message::SetDropTarget(Some(crate::state::DropTarget {
+                dest_uri: u0.clone(),
+                label: "self".to_string(),
+            })),
+        );
+        assert!(app.file_drag.as_ref().unwrap().hover_target.is_none());
+        let dest_dir = VfsUri::from_local_path("/tmp/dest_folder");
+        let _ = update::update(
+            &mut app,
+            Message::SetDropTarget(Some(crate::state::DropTarget {
+                dest_uri: dest_dir.clone(),
+                label: "dest_folder".to_string(),
+            })),
+        );
+        assert!(app.is_drop_target(&dest_dir));
+        {
+            let _el = view::view(&app);
+        }
+        let _ = update::update(&mut app, Message::CancelFileDrag);
+        assert!(app.file_drag.is_none());
 
         // Verify floating progress card builds cleanly for an active compression job.
         let _ = update::update(

@@ -10,5 +10,5 @@ Terminal=false
 Categories=System;FileTools;FileManager;Utility;
 MimeType=inode/directory;
 StartupNotify=true
-StartupWMClass=ferrum
+StartupWMClass=io.github.ferrum_files.FerrumFiles
 Keywords=files;explorer;folder;directory;dolphin;manager;rust;

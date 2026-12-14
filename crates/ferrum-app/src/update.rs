@@ -1,5 +1,7 @@
 use crate::message::{DirLoadOutcome, Message};
-use crate::state::{FerrumApp, OverlayModal, PaneId, PaneState, PreviewDrawerState, TabState};
+use crate::state::{
+    FerrumApp, FileDragState, OverlayModal, PaneId, PaneState, PreviewDrawerState, TabState,
+};
 use ferrum_config::{
     ActionsConfig, AppConfig, IconSize, KeyChord, NetworkBookmark, ViewMode, builtin_themes,
     load_theme,
@@ -498,6 +500,7 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
         Message::ClickEntry(pane, uri, visible_idx) => {
             app.active_pane = pane;
             app.modal = None;
+            app.pending_single_select = None;
             let ctrl = app.modifiers.control();
             let shift = app.modifiers.shift();
             let now = Instant::now();
@@ -537,6 +540,199 @@ pub fn update(app: &mut FerrumApp, message: Message) -> Task<Message> {
 
             if app.show_preview_drawer {
                 return spawn_preview_drawer_for_selection(app);
+            }
+            Task::none()
+        }
+
+        Message::PressEntry(pane, uri, visible_idx) => {
+            app.active_pane = pane;
+            app.modal = None;
+            let ctrl = app.modifiers.control();
+            let shift = app.modifiers.shift();
+
+            // Preserve multi-selection on press when clicking an already-selected item so the user
+            // can drag all selected files together; collapse on ReleaseEntry if no drag happened.
+            let keep_multi = !ctrl && !shift && {
+                let sel = &app.pane(pane).tab().selection;
+                sel.len() > 1 && sel.contains(&uri)
+            };
+            if keep_multi {
+                app.pending_single_select = Some((pane, uri, visible_idx));
+                return Task::none();
+            }
+
+            app.pending_single_select = None;
+            update(app, Message::ClickEntry(pane, uri, visible_idx))
+        }
+
+        Message::ReleaseEntry(pane, uri, visible_idx) => {
+            if let Some((p, u, idx)) = app.pending_single_select.take()
+                && p == pane
+                && u == uri
+                && idx == visible_idx
+            {
+                return update(app, Message::ClickEntry(pane, uri, visible_idx));
+            }
+            Task::none()
+        }
+
+        Message::StartFileDrag(pane, pressed_uri) => {
+            app.active_pane = pane;
+            app.modal = None;
+            app.last_click = None;
+            app.pending_single_select = None;
+
+            let uris: Vec<VfsUri> = {
+                let tab = app.pane(pane).tab();
+                if tab.selection.contains(&pressed_uri) && !tab.selection.is_empty() {
+                    tab.selected_entries()
+                        .into_iter()
+                        .map(|e| e.uri.clone())
+                        .collect()
+                } else {
+                    vec![pressed_uri.clone()]
+                }
+            };
+            if uris.is_empty() {
+                return Task::none();
+            }
+
+            let label = if uris.len() == 1 {
+                uris[0]
+                    .file_name()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| "1 elemento".to_string())
+            } else {
+                format!("{} elementos", uris.len())
+            };
+
+            app.file_drag = Some(FileDragState {
+                source_pane: pane,
+                uris,
+                label,
+                hover_target: None,
+                cursor: crate::subscriptions::last_cursor_pos(),
+            });
+            crate::subscriptions::set_file_drag_active(true);
+            Task::none()
+        }
+
+        Message::FileDragMoved(pos) => {
+            app.cursor_pos = pos;
+            if let Some(ref mut drag) = app.file_drag {
+                drag.cursor = pos;
+            }
+            Task::none()
+        }
+
+        Message::SetDropTarget(target) => {
+            if let Some(ref mut drag) = app.file_drag {
+                let valid = target.filter(|t| {
+                    let t_path = t.dest_uri.path().trim_end_matches('/');
+                    !drag.uris.iter().any(|src| {
+                        if src == &t.dest_uri {
+                            return true;
+                        }
+                        if src.scheme() == t.dest_uri.scheme()
+                            && src.authority() == t.dest_uri.authority()
+                        {
+                            let s_path = src.path().trim_end_matches('/');
+                            if !s_path.is_empty() && t_path.starts_with(s_path) {
+                                return t_path.as_bytes().get(s_path.len()) == Some(&b'/');
+                            }
+                        }
+                        false
+                    })
+                });
+                drag.hover_target = valid;
+            }
+            Task::none()
+        }
+
+        Message::ClearDropTargetIf(uri) => {
+            if let Some(ref mut drag) = app.file_drag
+                && drag
+                    .hover_target
+                    .as_ref()
+                    .is_some_and(|t| t.dest_uri == uri)
+            {
+                drag.hover_target = None;
+            }
+            Task::none()
+        }
+
+        Message::FinishFileDrag => {
+            crate::subscriptions::set_file_drag_active(false);
+            let Some(drag) = app.file_drag.take() else {
+                return Task::none();
+            };
+            let Some(target) = drag.hover_target else {
+                return Task::none();
+            };
+
+            if target.dest_uri.scheme() == &Scheme::Trash {
+                return submit_job(app, JobRequest::Trash { targets: drag.uris });
+            }
+
+            let is_copy = app.modifiers.control();
+            let sources: Vec<VfsUri> = drag
+                .uris
+                .into_iter()
+                .filter(|u| {
+                    if u == &target.dest_uri {
+                        return false;
+                    }
+                    if !is_copy && u.parent().as_ref() == Some(&target.dest_uri) {
+                        return false;
+                    }
+                    true
+                })
+                .collect();
+
+            if sources.is_empty() {
+                return Task::none();
+            }
+
+            let req = if is_copy {
+                JobRequest::Copy {
+                    sources,
+                    dest_dir: target.dest_uri,
+                }
+            } else {
+                JobRequest::Move {
+                    sources,
+                    dest_dir: target.dest_uri,
+                }
+            };
+            submit_job(app, req)
+        }
+
+        Message::CancelFileDrag => {
+            crate::subscriptions::set_file_drag_active(false);
+            app.file_drag = None;
+            Task::none()
+        }
+
+        Message::FileDragLeftWindow => {
+            crate::subscriptions::set_file_drag_active(false);
+            let Some(drag) = app.file_drag.take() else {
+                return Task::none();
+            };
+            launch_external_drag(app, drag.uris);
+            Task::none()
+        }
+
+        Message::LaunchExternalDrag => {
+            app.modal = None;
+            let uris: Vec<VfsUri> = app
+                .active_pane_state()
+                .tab()
+                .selected_entries()
+                .into_iter()
+                .map(|e| e.uri.clone())
+                .collect();
+            if !uris.is_empty() {
+                launch_external_drag(app, uris);
             }
             Task::none()
         }
@@ -1594,6 +1790,32 @@ fn handle_iced_event(
                 }
                 iced::window::Event::Unfocused | iced::window::Event::Focused => {
                     app.modifiers = iced::keyboard::Modifiers::empty();
+                    if matches!(win_ev, iced::window::Event::Unfocused) && app.file_drag.is_some() {
+                        crate::subscriptions::set_file_drag_active(false);
+                        app.file_drag = None;
+                    }
+                }
+                iced::window::Event::FileHovered(path) => {
+                    if !app.external_hover_files.contains(&path) {
+                        app.external_hover_files.push(path);
+                    }
+                }
+                iced::window::Event::FilesHoveredLeft => {
+                    app.external_hover_files.clear();
+                }
+                iced::window::Event::FileDropped(path) => {
+                    app.external_hover_files.clear();
+                    let dest_dir = app.active_pane_state().tab().current_uri().clone();
+                    let src = VfsUri::from_local_path(&path);
+                    if src.parent().as_ref() != Some(&dest_dir) && src != dest_dir {
+                        return submit_job(
+                            app,
+                            JobRequest::Copy {
+                                sources: vec![src],
+                                dest_dir,
+                            },
+                        );
+                    }
                 }
                 _ => {}
             }
@@ -1632,6 +1854,11 @@ fn handle_iced_event(
             };
 
             if key_str == "escape" {
+                if app.file_drag.is_some() {
+                    crate::subscriptions::set_file_drag_active(false);
+                    app.file_drag = None;
+                    return Task::none();
+                }
                 if app.modal.is_some() {
                     app.modal = None;
                     return Task::none();
@@ -2000,4 +2227,36 @@ fn unique_local_archive_path(dir: &std::path::Path, base: &str, ext: &str) -> Pa
         }
     }
     first
+}
+
+fn launch_external_drag(app: &mut FerrumApp, uris: Vec<VfsUri>) {
+    let op = if app.modifiers.shift() {
+        ClipboardOp::Cut
+    } else {
+        ClipboardOp::Copy
+    };
+    if op == ClipboardOp::Cut {
+        app.cut_uris = uris.iter().cloned().collect();
+    } else {
+        app.cut_uris.clear();
+    }
+    let _ = app.clipboard.set_files(op, uris.clone());
+
+    let local_paths: Vec<PathBuf> = uris
+        .iter()
+        .filter_map(VfsUri::to_local_path)
+        .filter(|p| p.exists())
+        .collect();
+    if local_paths.is_empty() {
+        app.set_toast("Copiado al portapapeles (Ctrl+V en otra app)", false);
+        return;
+    }
+
+    match ferrum_sys::spawn_external_drag_helper(&local_paths) {
+        Ok(()) => app.set_toast("Arrastra desde el chip flotante o pega con Ctrl+V", false),
+        Err(_) => app.set_toast(
+            "Copiado al portapapeles (pega con Ctrl+V en otra app)",
+            false,
+        ),
+    }
 }

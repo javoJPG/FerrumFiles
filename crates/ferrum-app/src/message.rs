@@ -1,10 +1,11 @@
-use crate::state::PaneId;
+use crate::state::{DropTarget, PaneId};
 use ferrum_config::{IconSize, ViewMode};
 use ferrum_core::{FileEntry, SortField, VfsUri};
 use ferrum_jobs::{ConflictDecision, JobEvent, JobId};
 use ferrum_preview::{PreviewContent, RgbaFrame};
 use ferrum_search::SearchHit;
 use ferrum_sys::{DesktopApp, FileManagerCommand, StorageDevice};
+use iced::Point;
 use iced::widget::scrollable;
 use std::path::PathBuf;
 
@@ -59,12 +60,22 @@ pub enum Message {
     ToggleHidden,
     Scrolled(PaneId, scrollable::Viewport),
     ClickEntry(PaneId, VfsUri, usize),
+    PressEntry(PaneId, VfsUri, usize),
+    ReleaseEntry(PaneId, VfsUri, usize),
     SelectEntry(PaneId, usize),
     ActivateEntry(PaneId, usize),
     ClearSelection(PaneId),
     MarqueeStart(PaneId),
     MarqueeUpdate(PaneId, Vec<VfsUri>, Option<usize>),
     MarqueeEnd(PaneId),
+    StartFileDrag(PaneId, VfsUri),
+    FileDragMoved(Point),
+    SetDropTarget(Option<DropTarget>),
+    ClearDropTargetIf(VfsUri),
+    FinishFileDrag,
+    CancelFileDrag,
+    FileDragLeftWindow,
+    LaunchExternalDrag,
     OpenContextMenu(PaneId, Option<FileEntry>),
     OpenContextMenuByIndex(PaneId, Option<usize>),
     CloseModal,

@@ -27,7 +27,8 @@ modules:
       - install -Dm755 target/release/ferrum /app/bin/ferrum
       - install -Dm644 assets/linux/io.github.ferrum_files.FerrumFiles.desktop /app/share/applications/io.github.ferrum_files.FerrumFiles.desktop
       - install -Dm644 assets/linux/io.github.ferrum_files.FerrumFiles.metainfo.xml /app/share/metainfo/io.github.ferrum_files.FerrumFiles.metainfo.xml
-      - install -Dm644 assets/icons/ferrum-files.svg /app/share/icons/hicolor/scalable/apps/ferrum-files.svg
+      - install -Dm644 assets/icons/ferrum-files.png /app/share/icons/hicolor/512x512/apps/ferrum-files.png
+      - install -Dm644 assets/icons/ferrum-files-128.png /app/share/icons/hicolor/128x128/apps/ferrum-files.png
     sources:
       - type: dir
         path: ../..

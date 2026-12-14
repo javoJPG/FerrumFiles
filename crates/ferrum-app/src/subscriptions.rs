@@ -8,12 +8,20 @@ use iced::{Point, Subscription};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 /// Latest window-space cursor position updated lock-free from `listen_with` without emitting
 /// a Message / triggering a full `view()` rebuild on every mouse move pixel!
 static LAST_CURSOR_BITS: AtomicU64 = AtomicU64::new(0);
+
+/// Enabled strictly while a file drag-and-drop operation is in progress so we get live
+/// cursor coordinates, drop release, and window-exit detection with 0% idle overhead.
+static FILE_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_file_drag_active(active: bool) {
+    FILE_DRAG_ACTIVE.store(active, Ordering::Relaxed);
+}
 
 fn store_cursor_pos(pos: Point) {
     let bits = ((pos.x.to_bits() as u64) << 32) | (pos.y.to_bits() as u64);
@@ -120,13 +128,31 @@ fn dbus_service_stream(_marker: &u8) -> impl futures::Stream<Item = Message> + S
 pub fn subscription(app: &FerrumApp) -> Subscription<Message> {
     let mut subs = Vec::new();
 
-    // 1. Keyboard shortcuts, window resize/focus, and lock-free cursor tracking.
-    // IMPORTANT: Never match `Window::RedrawRequested` or emit messages on `CursorMoved`,
-    // otherwise iced enters a continuous 60-144Hz redraw/rebuild loop!
+    // 1. Keyboard shortcuts, window resize/focus/external-drop, lock-free cursor tracking,
+    // and on-demand global drag tracking (strictly gated on `FILE_DRAG_ACTIVE`).
+    // IMPORTANT: Never match `Window::RedrawRequested` or emit idle `CursorMoved` messages!
     subs.push(iced::event::listen_with(|ev, status, _id| match &ev {
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             store_cursor_pos(*position);
-            None
+            if FILE_DRAG_ACTIVE.load(Ordering::Relaxed) {
+                Some(Message::FileDragMoved(*position))
+            } else {
+                None
+            }
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+            if FILE_DRAG_ACTIVE.load(Ordering::Relaxed) {
+                Some(Message::FinishFileDrag)
+            } else {
+                None
+            }
+        }
+        iced::Event::Mouse(iced::mouse::Event::CursorLeft) => {
+            if FILE_DRAG_ACTIVE.load(Ordering::Relaxed) {
+                Some(Message::FileDragLeftWindow)
+            } else {
+                None
+            }
         }
         iced::Event::Keyboard(
             iced::keyboard::Event::KeyPressed { .. }
@@ -136,7 +162,10 @@ pub fn subscription(app: &FerrumApp) -> Subscription<Message> {
         | iced::Event::Window(
             iced::window::Event::Resized(_)
             | iced::window::Event::Focused
-            | iced::window::Event::Unfocused,
+            | iced::window::Event::Unfocused
+            | iced::window::Event::FileHovered(_)
+            | iced::window::Event::FileDropped(_)
+            | iced::window::Event::FilesHoveredLeft,
         ) => Some(Message::IcedEvent(ev, status)),
         _ => None,
     }));

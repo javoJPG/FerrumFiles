@@ -174,22 +174,34 @@ pub fn backdrop_clear_container() -> impl Fn(&Theme) -> container::Style {
 }
 
 /// Clean Dolphin Breeze Dark grid card: completely seamless when unselected,
-/// deep cyan tint + crisp `#3daee9` rounded border when selected.
-pub fn grid_card_container(p: Palette, selected: bool) -> impl Fn(&Theme) -> container::Style {
+/// deep cyan tint + crisp `#3daee9` rounded border when selected or drop target.
+pub fn grid_card_container(
+    p: Palette,
+    selected: bool,
+    drop_target: bool,
+) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
-        background: if selected {
+        background: if drop_target {
+            Some(Background::Color(p.sidebar_active))
+        } else if selected {
             Some(Background::Color(p.accent_soft))
         } else {
             None
         },
         text_color: Some(p.text),
         border: Border {
-            color: if selected {
+            color: if drop_target || selected {
                 p.accent
             } else {
                 Color::TRANSPARENT
             },
-            width: if selected { 1.5 } else { 0.0 },
+            width: if drop_target {
+                2.0
+            } else if selected {
+                1.5
+            } else {
+                0.0
+            },
             radius: 6.0.into(),
         },
         ..Default::default()
@@ -199,10 +211,13 @@ pub fn grid_card_container(p: Palette, selected: bool) -> impl Fn(&Theme) -> con
 pub fn row_container(
     p: Palette,
     selected: bool,
+    drop_target: bool,
     striped: bool,
 ) -> impl Fn(&Theme) -> container::Style {
     move |_| {
-        let bg = if selected {
+        let bg = if drop_target {
+            Some(Background::Color(p.sidebar_active))
+        } else if selected {
             Some(Background::Color(p.accent_soft))
         } else if striped {
             Some(Background::Color(Color {
@@ -216,16 +231,40 @@ pub fn row_container(
             background: bg,
             text_color: Some(p.text),
             border: Border {
-                color: if selected {
+                color: if drop_target || selected {
                     p.accent
                 } else {
                     Color::TRANSPARENT
                 },
-                width: if selected { 1.2 } else { 0.0 },
+                width: if drop_target {
+                    2.0
+                } else if selected {
+                    1.2
+                } else {
+                    0.0
+                },
                 radius: 4.0.into(),
             },
             ..Default::default()
         }
+    }
+}
+
+pub fn drag_pill_container(p: Palette) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(p.sidebar_bg)),
+        text_color: Some(p.text),
+        border: Border {
+            color: p.accent,
+            width: 1.5,
+            radius: 8.0.into(),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.55),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: 14.0,
+        },
+        ..Default::default()
     }
 }
 

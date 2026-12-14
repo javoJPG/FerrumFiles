@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icons/ferrum-files-128.png" width="96" alt="Ferrum Files logo" />
+</p>
+
 # Ferrum Files (`ferrum`)
 
 Explorador de archivos moderno, minimalista y ultrarrápido para **Linux (Wayland / Hyprland y X11)** escrito en **100% Rust** con **`iced 0.14`**, diseñado bajo licencia **MIT** como reemplazo open-source de Dolphin.

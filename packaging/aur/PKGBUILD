@@ -43,7 +43,11 @@ package() {
         "$pkgdir/usr/share/applications/io.github.ferrum_files.FerrumFiles.desktop"
     install -Dm644 "assets/linux/io.github.ferrum_files.FerrumFiles.metainfo.xml" \
         "$pkgdir/usr/share/metainfo/io.github.ferrum_files.FerrumFiles.metainfo.xml"
-    install -Dm644 "assets/icons/ferrum-files.svg" \
-        "$pkgdir/usr/share/icons/hicolor/scalable/apps/ferrum-files.svg"
+    install -Dm644 "assets/icons/ferrum-files.png" \
+        "$pkgdir/usr/share/icons/hicolor/512x512/apps/ferrum-files.png"
+    install -Dm644 "assets/icons/ferrum-files-128.png" \
+        "$pkgdir/usr/share/icons/hicolor/128x128/apps/ferrum-files.png"
+    install -Dm644 "assets/icons/ferrum-files-64.png" \
+        "$pkgdir/usr/share/icons/hicolor/64x64/apps/ferrum-files.png"
     install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

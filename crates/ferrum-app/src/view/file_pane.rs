@@ -15,7 +15,8 @@ use iced::{Alignment, Color, Element, Length};
 pub fn view_pane(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_, Message> {
     let pane = app.pane(pane_id);
     let tab = pane.tab();
-    let show_focus_border = app.right_pane.is_some() && app.active_pane == pane_id;
+    let show_focus_border = (app.right_pane.is_some() && app.active_pane == pane_id)
+        || app.is_drop_target(tab.current_uri());
 
     let mut pane_col = column![];
 
@@ -250,9 +251,19 @@ fn view_virtual_grid(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
                 .height(Length::Fixed(card_h))
                 .padding([8, 6])
                 .center_x(Length::Fill)
-                .style(theme_ext::grid_card_container(p, selected));
+                .style(theme_ext::grid_card_container(
+                    p,
+                    selected,
+                    app.is_drop_target(&entry.uri),
+                ));
 
-                r_row = r_row.push(selectable_item(vis_idx, entry.uri.clone(), card));
+                r_row = r_row.push(selectable_item(
+                    vis_idx,
+                    entry.uri.clone(),
+                    entry.is_traversable_dir(),
+                    entry.name.clone(),
+                    card,
+                ));
             } else {
                 r_row = r_row.push(
                     container(Space::new().height(Length::Fixed(card_h)))
@@ -273,7 +284,15 @@ fn view_virtual_grid(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
     .padding([14, 16])
     .width(Length::Fill);
 
-    let interactive = selectable_pane(pane_id, p.accent, app.modifiers.control(), grid_col);
+    let interactive = selectable_pane(
+        pane_id,
+        tab.current_uri().clone(),
+        tab.title(),
+        p.accent,
+        app.modifiers.control(),
+        app.file_drag.as_ref().map(|d| d.source_pane),
+        grid_col,
+    );
 
     scrollable(interactive)
         .id(pane_scroll_id(pane_id))
@@ -352,9 +371,20 @@ fn view_virtual_compact(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element
                 .width(Length::FillPortion(1))
                 .height(Length::Fixed(row_h))
                 .align_y(Alignment::Center)
-                .style(theme_ext::row_container(p, selected, false));
+                .style(theme_ext::row_container(
+                    p,
+                    selected,
+                    app.is_drop_target(&entry.uri),
+                    false,
+                ));
 
-                r_row = r_row.push(selectable_item(vis_idx, entry.uri.clone(), cell));
+                r_row = r_row.push(selectable_item(
+                    vis_idx,
+                    entry.uri.clone(),
+                    entry.is_traversable_dir(),
+                    entry.name.clone(),
+                    cell,
+                ));
             } else {
                 r_row = r_row.push(
                     container(Space::new().height(Length::Fixed(row_h)))
@@ -375,7 +405,15 @@ fn view_virtual_compact(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element
     .padding([8, 10])
     .width(Length::Fill);
 
-    let interactive = selectable_pane(pane_id, p.accent, app.modifiers.control(), col);
+    let interactive = selectable_pane(
+        pane_id,
+        tab.current_uri().clone(),
+        tab.title(),
+        p.accent,
+        app.modifiers.control(),
+        app.file_drag.as_ref().map(|d| d.source_pane),
+        col,
+    );
 
     scrollable(interactive)
         .id(pane_scroll_id(pane_id))
@@ -526,9 +564,20 @@ fn view_virtual_list(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
             .height(Length::Fixed(row_h))
             .width(Length::Fill)
             .align_y(Alignment::Center)
-            .style(theme_ext::row_container(p, selected, vis_idx % 2 == 1));
+            .style(theme_ext::row_container(
+                p,
+                selected,
+                app.is_drop_target(&entry.uri),
+                vis_idx % 2 == 1,
+            ));
 
-        rows_col = rows_col.push(selectable_item(vis_idx, entry.uri.clone(), row_box));
+        rows_col = rows_col.push(selectable_item(
+            vis_idx,
+            entry.uri.clone(),
+            entry.is_traversable_dir(),
+            entry.name.clone(),
+            row_box,
+        ));
     }
 
     let list_col = column![
@@ -541,7 +590,15 @@ fn view_virtual_list(app: &FerrumApp, pane_id: PaneId, p: Palette) -> Element<'_
     .padding([2, 6])
     .width(Length::Fill);
 
-    let interactive = selectable_pane(pane_id, p.accent, app.modifiers.control(), list_col);
+    let interactive = selectable_pane(
+        pane_id,
+        tab.current_uri().clone(),
+        tab.title(),
+        p.accent,
+        app.modifiers.control(),
+        app.file_drag.as_ref().map(|d| d.source_pane),
+        list_col,
+    );
 
     let scroll = scrollable(interactive)
         .id(pane_scroll_id(pane_id))

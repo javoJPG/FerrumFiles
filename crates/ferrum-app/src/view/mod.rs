@@ -5,11 +5,11 @@ mod sidebar;
 
 use crate::icons;
 use crate::message::Message;
-use crate::state::{FerrumApp, OverlayModal, PaneId};
+use crate::state::{DropTarget, FerrumApp, FileDragState, OverlayModal, PaneId};
 use crate::theme_ext::{self, Palette};
 use crate::update::path_input_id;
 use ferrum_config::ViewMode;
-use ferrum_core::format_bytes;
+use ferrum_core::{Scheme, format_bytes};
 use iced::widget::{
     Space, button, column, container, mouse_area, row, rule, stack, text, text_input,
 };
@@ -133,6 +133,11 @@ pub fn view(app: &FerrumApp) -> Element<'_, Message> {
     // Always keep `base` as child 0 of `Stack` so opening/closing popovers and context
     // menus never resets the widget tree (preserving scroll position and drag/input state).
     let mut root = stack![base].width(Length::Fill).height(Length::Fill);
+    if let Some(ref drag) = app.file_drag {
+        root = root.push(view_drag_badge_layer(app, drag, p));
+    } else if !app.external_hover_files.is_empty() {
+        root = root.push(view_external_drop_banner(app, p));
+    }
     if let Some(ref modal) = app.modal {
         root = root.push(view_overlay_layer(app, modal, p));
     }
@@ -211,15 +216,24 @@ fn view_header_bar(app: &FerrumApp, p: Palette) -> Element<'_, Message> {
         for (idx, (label, uri)) in list.into_iter().enumerate().skip(skip) {
             crumbs = crumbs.push(icons::ui_icon(icons::chevron_right(), 13.0, p.text_muted));
             let is_current = idx == last_idx;
+            let is_drop = app.is_drop_target(&uri);
+            let crumb_btn = button(text(label.clone()).size(13).color(if is_drop {
+                p.accent
+            } else if is_current {
+                p.text
+            } else {
+                p.text_muted
+            }))
+            .style(theme_ext::ghost_button(p, is_drop))
+            .padding([3, 6])
+            .on_press(Message::Navigate(pane_id, uri.clone()));
             crumbs = crumbs.push(
-                button(
-                    text(label)
-                        .size(13)
-                        .color(if is_current { p.text } else { p.text_muted }),
-                )
-                .style(theme_ext::ghost_button(p, false))
-                .padding([3, 6])
-                .on_press(Message::Navigate(pane_id, uri)),
+                mouse_area(crumb_btn)
+                    .on_enter(Message::SetDropTarget(Some(DropTarget {
+                        dest_uri: uri.clone(),
+                        label,
+                    })))
+                    .on_exit(Message::ClearDropTargetIf(uri)),
             );
         }
 
@@ -424,6 +438,96 @@ fn view_overlay_layer<'a>(
         .on_press(Message::CloseModal)
         .into()
     }
+}
+
+fn view_drag_badge_layer<'a>(
+    app: &'a FerrumApp,
+    drag: &'a FileDragState,
+    p: Palette,
+) -> Element<'a, Message> {
+    let is_copy = app.modifiers.control();
+    let action_word = if let Some(ref t) = drag.hover_target
+        && t.dest_uri.scheme() == &Scheme::Trash
+    {
+        "Mover a Papelera"
+    } else if is_copy {
+        "Copiar"
+    } else {
+        "Mover"
+    };
+
+    let mut badge_col = column![
+        text(format!("{action_word}: {}", truncate_str(&drag.label, 28)))
+            .size(12)
+            .color(p.text),
+    ]
+    .spacing(2);
+
+    if let Some(ref target) = drag.hover_target {
+        let color = if target.dest_uri.scheme() == &Scheme::Trash {
+            p.warning
+        } else {
+            p.accent
+        };
+        badge_col = badge_col.push(
+            text(format!("→ {}", truncate_str(&target.label, 28)))
+                .size(11)
+                .color(color),
+        );
+    } else {
+        badge_col = badge_col.push(
+            text("Suelta en una carpeta o arrastra afuera")
+                .size(11)
+                .color(p.text_muted),
+        );
+    }
+
+    let win_w = app.window_size.width.max(400.0);
+    let win_h = app.window_size.height.max(300.0);
+    let x = (drag.cursor.x + 16.0).clamp(8.0, (win_w - 250.0).max(8.0));
+    let y = (drag.cursor.y + 16.0).clamp(8.0, (win_h - 68.0).max(8.0));
+
+    let badge = container(badge_col.padding([6, 10])).style(theme_ext::drag_pill_container(p));
+
+    container(badge)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Alignment::Start)
+        .align_y(Alignment::Start)
+        .padding(Padding {
+            top: y,
+            right: 0.0,
+            bottom: 0.0,
+            left: x,
+        })
+        .into()
+}
+
+fn view_external_drop_banner<'a>(app: &'a FerrumApp, p: Palette) -> Element<'a, Message> {
+    let dest = app.active_pane_state().tab().title();
+    let count = app.external_hover_files.len();
+    let pill = container(
+        text(format!(
+            "Suelta {count} elemento(s) aquí para copiar en «{dest}»"
+        ))
+        .size(13)
+        .color(p.text),
+    )
+    .padding([10, 18])
+    .style(theme_ext::drag_pill_container(p));
+
+    container(pill)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .center_x(Length::Fill)
+        .align_y(Alignment::End)
+        .padding(Padding {
+            top: 0.0,
+            right: 0.0,
+            bottom: 48.0,
+            left: 0.0,
+        })
+        .into()
 }
 
 pub(crate) fn truncate_str(s: &str, max_chars: usize) -> String {

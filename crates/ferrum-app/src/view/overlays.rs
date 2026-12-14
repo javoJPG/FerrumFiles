@@ -270,6 +270,11 @@ pub fn view_modal<'a>(
                             Message::PasteIntoActive,
                             p,
                         ))
+                        .push(menu_btn(
+                            "Arrastrar a otra aplicación…",
+                            Message::LaunchExternalDrag,
+                            p,
+                        ))
                         .push(menu_shortcut(
                             "Renombrar",
                             "F2",
